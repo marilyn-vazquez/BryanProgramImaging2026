@@ -1,17 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-Created on Sun Nov 22 20:56:24 2026
+Created on Sun Nov 22 20:56:17 2026
 
 @author: chloe
-"""
 
-# -*- coding: utf-8 -*-
-"""
-Microgravity Cilia Gabor Pipeline with Runtime Profiling Table
-
-Reads images from the 'Control' subfolder (assigning true label 'Microgravity'),
-computes Gabor summary layers and active-pixel statistics, saves outputs, and
-records step-level and per-image runtimes to a CSV table.
+Control Gravity Cilia Gabor Pipeline with Runtime Profiling Table.
+Reads images from the 'Microgravity' subfolder (since folder labels are swapped),
+computes Gabor summary layers and active-pixel statistics, assigns label 'Control',
+saves outputs, and records step-level and per-image runtimes to CSV tables.
 """
 
 from pathlib import Path
@@ -84,7 +80,7 @@ class RuntimeTracker:
         )
         return summary
 
-    def save_tables(self, output_dir, prefix="microgravity"):
+    def save_tables(self, output_dir, prefix="control_gravity"):
         out_path = Path(output_dir)
         out_path.mkdir(parents=True, exist_ok=True)
 
@@ -144,19 +140,29 @@ def preprocess_single_timed(
     img_float = img_as_float(raw_img)
     cropped_img = img_float[:-296, :]
     t1 = time.perf_counter()
-    tracker.record_step("load_and_crop", t1 - t0, scope="per_image", image_id=image_id, group=group_label)
+    tracker.record_step(
+        "load_and_crop", t1 - t0, scope="per_image", image_id=image_id, group=group_label
+    )
 
     t2 = time.perf_counter()
     smoothed = filters.gaussian(cropped_img, sigma=sigma)
     t3 = time.perf_counter()
-    tracker.record_step("gaussian_smoothing", t3 - t2, scope="per_image", image_id=image_id, group=group_label)
+    tracker.record_step(
+        "gaussian_smoothing",
+        t3 - t2,
+        scope="per_image",
+        image_id=image_id,
+        group=group_label,
+    )
 
     t4 = time.perf_counter()
     clahe_img = exposure.equalize_adapthist(
         smoothed, kernel_size=256, clip_limit=clip_limit
     )
     t5 = time.perf_counter()
-    tracker.record_step("clahe_contrast", t5 - t4, scope="per_image", image_id=image_id, group=group_label)
+    tracker.record_step(
+        "clahe_contrast", t5 - t4, scope="per_image", image_id=image_id, group=group_label
+    )
 
     return clahe_img, {
         "load_and_crop": t1 - t0,
@@ -192,7 +198,13 @@ def extract_gabor_summary_layer_timed(
         img_ready = exposure.match_histograms(img_ready, ref_ready)
     t1 = time.perf_counter()
     timings["histogram_matching"] = t1 - t0
-    tracker.record_step("histogram_matching", t1 - t0, scope="per_image", image_id=img_id, group=group_label)
+    tracker.record_step(
+        "histogram_matching",
+        t1 - t0,
+        scope="per_image",
+        image_id=img_id,
+        group=group_label,
+    )
 
     t2 = time.perf_counter()
     frequency = 1.0 / lambd
@@ -218,7 +230,13 @@ def extract_gabor_summary_layer_timed(
     summary_layer = np.max(stacked_responses, axis=0)
     t3 = time.perf_counter()
     timings["gabor_filter_bank"] = t3 - t2
-    tracker.record_step("gabor_filter_bank", t3 - t2, scope="per_image", image_id=img_id, group=group_label)
+    tracker.record_step(
+        "gabor_filter_bank",
+        t3 - t2,
+        scope="per_image",
+        image_id=img_id,
+        group=group_label,
+    )
 
     t4 = time.perf_counter()
     flat_pixels = summary_layer.ravel()
@@ -236,7 +254,13 @@ def extract_gabor_summary_layer_timed(
         stat_min = stat_max = stat_mean = stat_std = stat_median = stat_iqr = 0.0
     t5 = time.perf_counter()
     timings["active_pixel_statistics"] = t5 - t4
-    tracker.record_step("active_pixel_statistics", t5 - t4, scope="per_image", image_id=img_id, group=group_label)
+    tracker.record_step(
+        "active_pixel_statistics",
+        t5 - t4,
+        scope="per_image",
+        image_id=img_id,
+        group=group_label,
+    )
 
     total_img_time = time.perf_counter() - img_start
     tracker.record_image_total(img_id, group_label, total_img_time, timings)
@@ -253,16 +277,21 @@ def extract_gabor_summary_layer_timed(
     }
 
 
-def run_microgravity_pipeline(base_dir, ref_path, bio_params, output_dir, tracker):
+def run_class_pipeline(
+    base_dir,
+    ref_path,
+    bio_params,
+    output_dir,
+    tracker,
+    source_subfolder_name=r"Microgravity\Microgravity",
+    assigned_label="Control",
+):
     """
-    Looks for MICROGRAVITY images.
-    Because folder labels are swapped, Microgravity images reside inside the 'Control' subfolder.
+    Reads images from `base_dir / source_subfolder_name`, runs Gabor feature extraction,
+    and assigns `assigned_label` to outputs and records.
     """
-    source_subfolder_name = "Control"
-    true_label = "Microgravity"
-
     source_path = Path(base_dir) / source_subfolder_name
-    out_dir = Path(output_dir) / true_label
+    out_dir = Path(output_dir) / assigned_label
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if not source_path.exists():
@@ -275,7 +304,7 @@ def run_microgravity_pipeline(base_dir, ref_path, bio_params, output_dir, tracke
         ref_ready, _ = preprocess_single_timed(
             ref_path,
             tracker=tracker,
-            group_label=true_label,
+            group_label=assigned_label,
             image_id=Path(ref_path).name,
             sigma=0.5,
             clip_limit=0.015,
@@ -284,15 +313,15 @@ def run_microgravity_pipeline(base_dir, ref_path, bio_params, output_dir, tracke
         "prepare_reference_image",
         time.perf_counter() - t_ref_start,
         scope="pipeline",
-        group=true_label,
+        group=assigned_label,
     )
 
     image_files = sorted(
         list(source_path.glob("*.tif")) + list(source_path.glob("*.tiff"))
     )
     print(
-        f"[MICROGRAVITY RUN] Reading from folder '{source_subfolder_name}' -> "
-        f"True Label: '{true_label}' ({len(image_files)} images found)"
+        f"[{assigned_label.upper()} RUN] Reading from folder '{source_path}' -> "
+        f"Assigned Label: '{assigned_label}' ({len(image_files)} images found)"
     )
 
     records = []
@@ -300,7 +329,7 @@ def run_microgravity_pipeline(base_dir, ref_path, bio_params, output_dir, tracke
         results = extract_gabor_summary_layer_timed(
             img_path,
             tracker=tracker,
-            group_label=true_label,
+            group_label=assigned_label,
             ref_ready=ref_ready,
             lambd=bio_params["lambd"],
             sigma=bio_params["sigma"],
@@ -310,7 +339,7 @@ def run_microgravity_pipeline(base_dir, ref_path, bio_params, output_dir, tracke
         t_plot_start = time.perf_counter()
         fig, ax = plt.subplots(figsize=(6, 6))
         ax.imshow(results["summary_layer"], cmap="gray")
-        ax.set_title(f"{true_label} - {img_path.stem}", fontsize=10)
+        ax.set_title(f"{assigned_label} - {img_path.stem}", fontsize=10)
         ax.axis("off")
         plt.tight_layout()
         plt.savefig(out_dir / f"{img_path.stem}_gabor_summary.png", dpi=300)
@@ -321,13 +350,13 @@ def run_microgravity_pipeline(base_dir, ref_path, bio_params, output_dir, tracke
             plot_elapsed,
             scope="per_image",
             image_id=img_path.name,
-            group=true_label,
+            group=assigned_label,
         )
 
         records.append({
             "image_id": img_path.name,
-            "source_folder": source_subfolder_name,
-            "class": true_label,
+            "source_folder": str(source_path),
+            "class": assigned_label,
             "mean": results["mean"],
             "median": results["median"],
             "sd": results["std"],
@@ -344,9 +373,12 @@ if __name__ == "__main__":
     run_start = time.perf_counter()
     tracker = RuntimeTracker()
 
-    images_base_dir = r"C:\Users\chloe\Downloads\IMGFORCODE2"
-    ref_path = r"C:\Users\chloe\Images\control_stub1_3-2-26_0004.tif"
-    output_results_dir = r"C:\Users\chloe\Images\Pipeline_Output"
+    images_base_dir = Path(r"C:\Users\chloe.jamieson\Downloads\IMGFORCODE2\IMGFORCODE2")
+    ref_path = images_base_dir / "control_stub1_3-2-26_0004.tif"
+    output_results_dir = images_base_dir / "Pipeline_Output"
+
+    source_subfolder_name = r"Microgravity\Microgravity"
+    assigned_label = "Control"
 
     t_param_start = time.perf_counter()
     bio_params = compute_biological_gabor_parameters(
@@ -356,41 +388,43 @@ if __name__ == "__main__":
         "compute_gabor_parameters",
         time.perf_counter() - t_param_start,
         scope="pipeline",
-        group="Microgravity",
+        group=assigned_label,
     )
 
-    df_microg = run_microgravity_pipeline(
+    df_control = run_class_pipeline(
         base_dir=images_base_dir,
         ref_path=ref_path,
         bio_params=bio_params,
         output_dir=output_results_dir,
         tracker=tracker,
+        source_subfolder_name=source_subfolder_name,
+        assigned_label=assigned_label,
     )
 
     t_csv_start = time.perf_counter()
-    Path(output_results_dir).mkdir(parents=True, exist_ok=True)
-    if not df_microg.empty:
-        data_csv = Path(output_results_dir) / "cilia_gabor_summary_microgravity.csv"
-        df_microg.to_csv(data_csv, index=False)
-        print(f"Saved Microgravity feature table to: {data_csv}")
+    output_results_dir.mkdir(parents=True, exist_ok=True)
+    if not df_control.empty:
+        data_csv = output_results_dir / "cilia_gabor_summary_control_from_microgravity.csv"
+        df_control.to_csv(data_csv, index=False)
+        print(f"Saved Control feature table to: {data_csv}")
     else:
-        print("No Microgravity images processed; feature CSV not created.")
+        print("No images processed; feature CSV not created.")
 
     tracker.record_step(
         "save_group_feature_csv",
         time.perf_counter() - t_csv_start,
         scope="pipeline",
-        group="Microgravity",
+        group=assigned_label,
     )
     tracker.record_step(
         "full_script_wall_time",
         time.perf_counter() - run_start,
         scope="pipeline",
-        group="Microgravity",
+        group=assigned_label,
     )
 
     runtime_csv_path, runtime_summary_df = tracker.save_tables(
-        output_dir=output_results_dir, prefix="microgravity"
+        output_dir=output_results_dir, prefix="control_from_microgravity"
     )
-    print(f"Saved Microgravity runtime table to: {runtime_csv_path}\n")
+    print(f"Saved Control runtime table to: {runtime_csv_path}\n")
     print(runtime_summary_df.to_string(index=False))
